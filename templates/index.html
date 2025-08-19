@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Perbandingan Algoritma</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link
+      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+      rel="stylesheet"
+      integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH"
+      crossorigin="anonymous"
+    />
+    <style>
+      .chart-container {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: space-around;
+      }
+
+      .chart-wrapper {
+          flex: 1 1 45%;
+          margin: 10px;
+      }
+
+      canvas {
+          max-width: 100%;
+      }
+
+      .best-model-container {
+          background-color: #f8f9fa;
+          border-radius: 8px;
+          padding: 20px;
+          margin-bottom: 20px;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+      }
+
+      .loading {
+          display: none;
+          position: fixed;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          background: rgba(255, 255, 255, 0.8);
+          z-index: 1000;
+          justify-content: center;
+          align-items: center;
+      }
+
+      .loading-spinner {
+          width: 50px;
+          height: 50px;
+          border: 5px solid #f3f3f3;
+          border-top: 5px solid #3498db;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+      }
+
+      @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+      }
+    </style>
+  </head>
+  <body>
+    <nav class="mb-3 p-2 navbar" style="background-color: #222831;">
+      <h1 class="container text-white justify-content-center">Kelulusan Mahasiswa</h1>
+    </nav>
+
+    <!-- Loading indicator -->
+    <div class="loading" id="loading">
+        <div class="loading-spinner"></div>
+    </div>
+
+    <div class="container" id="file">
+      <div class="card p-4 shadow-sm">
+        <h4 class="mb-3">Upload Dataset</h4>
+        <form
+          id="Form"
+          action="/upload"
+          method="post"
+          enctype="multipart/form-data"
+        >
+          <div class="mb-3">
+            <label for="formFile" class="form-label">Upload file (.csv)</label>
+            <input class="form-control" type="file" name="file" id="formFile" accept=".csv"/>
+            <small class="text-muted">Format yang diterima: CSV</small>
+          </div>
+          <button
+            type="submit"
+            class="btn btn-primary mb-3"
+            id="submitBtn"
+          >
+            Analisis Data
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="container d-none" id="chart">
+      <div class="best-model-container text-center">
+        <h4 class="mb-3">Model Terbaik</h4>
+        <h3 id="bestModel" class="fw-bold text-primary"></h3>
+        <div id="modelMetrics" class="mt-3">
+            <!-- Metrics will be populated by JavaScript -->
+        </div>
+      </div>
+      <div class="container chart-container">
+        <div class="chart-wrapper">
+            <canvas id="accuracyChart" height="100"></canvas>
+        </div>
+        <div class="chart-wrapper">
+          <canvas id="precisionChart" height="100"></canvas>
+        </div>
+        <div class="chart-wrapper">
+            <canvas id="memoryChart" height="100"></canvas>
+        </div>
+        <div class="chart-wrapper">
+            <canvas id="timeChart" height="100"></canvas>
+        </div>
+      </div>
+      <div class="text-center mt-4">
+        <button type="button" class="btn btn-primary" onclick="reset()">Upload Data Baru</button>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.14.1/dist/sweetalert2.all.min.js"></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"
+      integrity="sha512-v2CJ7UaYy4JwqLDIrZUI/4hqeoQieOmAZNXBeQyjo21dadnwR+8ZaIJVT8EE2iyI61OV8e6M8PP2/4hpQINQ/g=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.8/dist/umd/popper.min.js"
+      integrity="sha384-I7E8VVD/ismYTF4hNIPjVp/Zjvgyol6VFvRkX/vR+Vc4jQkC+hVqc2pM8ODewa9r"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.min.js"
+      integrity="sha384-0pUGZvbkm6XF6gxjEnlmuGrJXVbNuzT9qBBavbLwCsOGabYfZo0T0to5eqruptLy"
+      crossorigin="anonymous"
+    ></script>
+
+    <script>
+      function formatMemory(memoryInKB) {
+          if (memoryInKB < 1) {
+              return (memoryInKB * 1024).toFixed(2) + ' B';
+          } else if (memoryInKB < 1024) {
+              return memoryInKB.toFixed(2) + ' KB';
+          } else {
+              return (memoryInKB / 1024).toFixed(2) + ' MB';
+          }
+      }
+
+      function formatPercentage(value) {
+          return value.toFixed(2) + '%';
+      }
+
+      function formatTime(seconds) {
+          return seconds.toFixed(3) + ' detik';
+      }
+
+      function updateModelMetrics(bestModelData) {
+          const metricsHtml = `
+              <div class="row g-3">
+                  <div class="col-md-3">
+                      <div class="card">
+                          <div class="card-body">
+                              <h6 class="card-title">Akurasi</h6>
+                              <p class="card-text">${formatPercentage(bestModelData.accuracy * 100)}</p>
+                          </div>
+                      </div>
+                  </div>
+                  <div class="col-md-3">
+                      <div class="card">
+                          <div class="card-body">
+                              <h6 class="card-title">Presisi</h6>
+                              <p class="card-text">${formatPercentage(bestModelData.precision * 100)}</p>
+                          </div>
+                      </div>
+                  </div>
+                  <div class="col-md-3">
+                      <div class="card">
+                          <div class="card-body">
+                              <h6 class="card-title">Memori</h6>
+                              <p class="card-text">${formatMemory(bestModelData.memory)}</p>
+                          </div>
+                      </div>
+                  </div>
+                  <div class="col-md-3">
+                      <div class="card">
+                          <div class="card-body">
+                              <h6 class="card-title">Waktu</h6>
+                              <p class="card-text">${formatTime(bestModelData.time)}</p>
+                          </div>
+                      </div>
+                  </div>
+              </div>`;
+          
+          document.getElementById('modelMetrics').innerHTML = metricsHtml;
+      }
+
+      function compareModels(models, accuracy, memory, precision, time) {
+          // Mencari model terbaik berdasarkan akurasi, presisi, waktu, dan memori
+          let bestModelIndex = 0;
+          
+          for (let i = 1; i < models.length; i++) {
+              if (accuracy[i] > accuracy[bestModelIndex]) {
+                  bestModelIndex = i;
+              } else if (accuracy[i] === accuracy[bestModelIndex]) {
+                  if (precision[i] > precision[bestModelIndex]) {
+                      bestModelIndex = i;
+                  } else if (precision[i] === precision[bestModelIndex]) {
+                      if (time[i] < time[bestModelIndex]) {
+                          bestModelIndex = i;
+                      } else if (time[i] === time[bestModelIndex]) {
+                          if (memory[i] < memory[bestModelIndex]) {
+                              bestModelIndex = i;
+                          }
+                      }
+                  }
+              }
+          }
+          return models[bestModelIndex];
+      }
+
+      function createChart(elementId, label, data, backgroundColor, borderColor, formatter) {
+          return new Chart(document.getElementById(elementId), {
+              type: 'bar',
+              data: {
+                  labels: ["Decision Tree", "KNN", "Linear Regression"],
+                  datasets: [{
+                      label: label,
+                      data: data,
+                      backgroundColor: backgroundColor,
+                      borderColor: borderColor,
+                      borderWidth: 1
+                  }]
+              },
+              options: {
+                  responsive: true,
+                  scales: {
+                      y: {
+                          beginAtZero: true,
+                          title: {
+                              display: true,
+                              text: label
+                          },
+                          ticks: {
+                              callback: formatter
+                          }
+                      }
+                  },
+                  plugins: {
+                      tooltip: {
+                          callbacks: {
+                              label: function(context) {
+                                  return formatter(context.raw);
+                              }
+                          }
+                      }
+                  }
+              }
+          });
+      }
+
+      function reset() {
+          $("#chart").addClass('d-none');
+          $("#formFile").val('');
+          $("#file").removeClass("d-none");
+      }
+
+      $(document).ready(function () {
+          $("#Form").on("submit", function (event) {
+              event.preventDefault();
+              $("#loading").css("display", "flex");
+              $("#submitBtn").prop("disabled", true);
+
+              let formData = new FormData(this);
+              
+              $.ajax({
+                  url: "/upload",
+                  type: "POST",
+                  data: formData,
+                  contentType: false,
+                  processData: false,
+                  success: function (response) {
+                      $("#file").addClass("d-none");
+                      $("#chart").removeClass("d-none");
+                      
+                      const models = ["Decision Tree", "KNN", "Linear Regression"];
+                      let accuracy = [
+                          response.decision.acuracy,
+                          response.knn.acuracy,
+                          response.linear_regresion.accuracy
+                      ];
+                      let memory = [
+                          response.decision.memory,
+                          response.knn.memory,
+                          response.linear_regresion.memory
+                      ];
+                      let precision = [
+                          response.decision.precision,
+                          response.knn.precision,
+                          response.linear_regresion.precision
+                      ];
+                      let time = [
+                          response.decision.time,
+                          response.knn.time,
+                          response.linear_regresion.time
+                      ];
+
+                      let bestModel = compareModels(models, accuracy, memory, precision, time);
+                      $("#bestModel").text(bestModel);
+
+                      // Update metrics for best model
+                      const bestModelIndex = models.indexOf(bestModel);
+                      const bestModelData = {
+                          accuracy: accuracy[bestModelIndex],
+                          precision: precision[bestModelIndex],
+                          memory: memory[bestModelIndex],
+                          time: time[bestModelIndex]
+                      };
+                      updateModelMetrics(bestModelData);
+
+                      // Create charts
+                      createChart(
+                          'accuracyChart',
+                          'Akurasi (%)',
+                          accuracy.map(val => val * 100),
+                          'rgba(75, 192, 192, 0.2)',
+                          'rgba(75, 192, 192, 1)',
+                          formatPercentage
+                      );
+
+                      createChart(
+                          'precisionChart',
+                          'Presisi (%)',
+                          precision.map(val => val * 100),
+                          'rgba(255, 159, 64, 0.2)',
+                          'rgba(255, 159, 64, 1)',
+                          formatPercentage
+                      );
+
+                      createChart(
+                          'memoryChart',
+                          'Penggunaan Memori',
+                          memory,
+                          'rgba(153, 102, 255, 0.2)',
+                          'rgba(153, 102, 255, 1)',
+                          formatMemory
+                      );
+
+                      createChart(
+                          'timeChart',
+                          'Waktu Eksekusi (detik)',
+                          time,
+                          'rgba(255, 99, 132, 0.2)',
+                          'rgba(255, 99, 132, 1)',
+                          formatTime
+                      );
+                  },
+                  error: function (xhr) {
+                      const response = xhr.responseJSON;
+                      Swal.fire({
+                          title: "Error",
+                          text: response.message,
+                          icon: "error"
+                      });
+                  },
+                  complete: function() {
+                      $("#loading").css("display", "none");
+                      $("#submitBtn").prop("disabled", false);
+                  }
+              });
+          });
+      });
+    </script>
+  </body>
+</html>
